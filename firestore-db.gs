@@ -5,6 +5,9 @@ var KCH_FIRESTORE_PROJECT_ID_ = 'kch-team-analytics-production';
 var KCH_FIRESTORE_PROP_READ_ENABLED_ = 'KCH_FIRESTORE_READ_ENABLED';
 var KCH_FIRESTORE_PROP_DIRTY_ = 'KCH_FIRESTORE_DIRTY_TABLES';
 var KCH_FIRESTORE_SYSTEM_DOC_ = '_kch_system/connection_check';
+var KCH_FIRESTORE_DIRTY_DOC_ = '_kch_system/dirty';
+var KCH_FIRESTORE_AUTH_ROSTER_DOC_ = '_kch_auth/roster';
+var KCH_FIRESTORE_SESSION_COL_ = '_kch_sessions';
 var KCH_FIRESTORE_MANIFEST_DOC_ = 'kch_meta/manifest';
 var KCH_FIRESTORE_TABLE_COL_ = 'kch_tables';
 var KCH_FIRESTORE_CHUNK_BYTES_ = 350000;
@@ -215,6 +218,11 @@ function fsSetDoc_(relPath, data) {
   return fsDecodeFields_(doc && doc.fields ? doc.fields : {});
 }
 
+function fsDeleteDoc_(relPath) {
+  var clean = String(relPath || '').replace(/^\/+|\/+$/g, '');
+  fsFetch_(fsBaseUrl_() + '/' + clean, 'delete', null, true);
+}
+
 function fsBatchGetDocs_(relPaths) {
   var list = Array.isArray(relPaths) ? relPaths : [];
   var result = {};
@@ -336,6 +344,96 @@ function fsSaveDirtyMap_(map) {
   var keys = Object.keys(map || {}).filter(function(k) { return !!map[k]; }).sort();
   if (!keys.length) props.deleteProperty(KCH_FIRESTORE_PROP_DIRTY_);
   else props.setProperty(KCH_FIRESTORE_PROP_DIRTY_, JSON.stringify(keys));
+  if (typeof isKchProduction_ === 'function' && isKchProduction_()) {
+    try {
+      fsSetDoc_(KCH_FIRESTORE_DIRTY_DOC_, {
+        dirty_json: JSON.stringify(keys),
+        updated_at: Utilities.formatDate(new Date(), TIMEZONE, 'yyyy-MM-dd HH:mm:ss')
+      });
+    } catch (ignored) {}
+  }
+}
+
+function fsBuildAuthRoster_() {
+  var sheet = typeof getAccessSheet_ === 'function' ? getAccessSheet_(false) : null;
+  var admins = [];
+  var guest = null;
+  var sales = [];
+  if (sheet && sheet.getLastRow() >= 2) {
+    var rows = accessRows_(sheet);
+    var dispCol = typeof accessDisplayNameColumn_ === 'function' ? accessDisplayNameColumn_(sheet, false) : 0;
+    var dispValues = dispCol ? sheet.getRange(2, dispCol, rows.length, 1).getDisplayValues() : null;
+    rows.forEach(function(row, idx) {
+      var email = String(row[0] || '').trim().toLowerCase();
+      var uid = String(row[1] || '').trim();
+      var role = normalizeKey_(row[3]);
+      var status = normalizeKey_(row[4]);
+      if (role !== 'ADMIN' || !email) return;
+      var primary = email === KCH_BOOTSTRAP_ADMIN_EMAIL_;
+      var branch = !primary && typeof isBranchAdminRow_ === 'function' && isBranchAdminRow_(sheet, idx + 2, row) && email !== KCH_GUEST_EMAIL_;
+      if (!primary && !branch) return;
+      var disp = dispValues && dispValues[idx] ? String(dispValues[idx][0] || '').trim() : '';
+      admins.push({
+        email: email,
+        uid: uid,
+        role: 'ADMIN',
+        status: status,
+        display_name: disp,
+        sales_id: String(row[2] || '').trim(),
+        can_manage_accounts: primary
+      });
+    });
+    if (typeof guestCredential_ === 'function' && typeof guestRevision_ === 'function') {
+      var g = guestCredential_();
+      if (g) {
+        guest = {
+          status: g.status,
+          username: g.username || '',
+          ready: typeof guestCredentialReady_ === 'function' ? !!guestCredentialReady_(g) : false,
+          revision: guestRevision_(g)
+        };
+      }
+    }
+    if (typeof salesCredentials_ === 'function' && typeof salesCredentialRevision_ === 'function') {
+      salesCredentials_(sheet).forEach(function(c) {
+        sales.push({
+          sales_id: String(c.salesId || '').trim(),
+          status: c.status,
+          username: c.username || '',
+          ready: typeof salesCredentialReady_ === 'function' ? !!salesCredentialReady_(c) : false,
+          revision: salesCredentialRevision_(c)
+        });
+      });
+    }
+  }
+  return {
+    version: 1,
+    updated_at: Utilities.formatDate(new Date(), TIMEZONE, 'yyyy-MM-dd HH:mm:ss'),
+    roster_json: JSON.stringify({ admins: admins, guest: guest, sales: sales })
+  };
+}
+
+function fsSyncAuthRosterSafe_() {
+  if (typeof isKchProduction_ !== 'function' || !isKchProduction_()) return;
+  try {
+    fsSetDoc_(KCH_FIRESTORE_AUTH_ROSTER_DOC_, fsBuildAuthRoster_());
+  } catch (ignored) {}
+}
+
+function fsMirrorSessionSafe_(tokenHash, sessionData) {
+  if (typeof isKchProduction_ !== 'function' || !isKchProduction_()) return;
+  if (!tokenHash || !/^[a-f0-9]{64}$/.test(tokenHash)) return;
+  try {
+    fsSetDoc_(KCH_FIRESTORE_SESSION_COL_ + '/' + tokenHash, sessionData || {});
+  } catch (ignored) {}
+}
+
+function fsDeleteSessionSafe_(tokenHash) {
+  if (typeof isKchProduction_ !== 'function' || !isKchProduction_()) return;
+  if (!tokenHash || !/^[a-f0-9]{64}$/.test(tokenHash)) return;
+  try {
+    fsDeleteDoc_(KCH_FIRESTORE_SESSION_COL_ + '/' + tokenHash);
+  } catch (ignored) {}
 }
 
 function fsMarkDirtyTables_(tableNames) {
@@ -648,6 +746,7 @@ function sinkronkanSheetsKeFirestore() {
       updated_at: nowWib,
       tables_json: JSON.stringify(manifestTables)
     });
+    fsSyncAuthRosterSafe_();
     fsClearDirtyTables_(KCH_FS_SYNC_TABLES_);
 
     var result = {

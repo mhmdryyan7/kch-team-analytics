@@ -1455,8 +1455,10 @@ function isWeeklyMeetingManager_() {
 }
 
 function getWeeklyMeetings_() {
-  var sheet = getKchSpreadsheet_().getSheetByName('WEEKLY_MEETINGS');
-  if (!sheet) return [];
+  if (typeof fsReadEnabled_ !== 'function' || !fsReadEnabled_()) {
+    var sheet = getKchSpreadsheet_().getSheetByName('WEEKLY_MEETINGS');
+    if (!sheet) return [];
+  }
   return getSheetData_('WEEKLY_MEETINGS').rows.filter(function(row) {
     return normalizeKey_(row.status || 'ACTIVE') === 'ACTIVE' && String(row.title || '').trim();
   }).map(function(row) {

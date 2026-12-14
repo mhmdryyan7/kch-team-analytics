@@ -116,7 +116,10 @@ function kchGuestLogin(username, password) {
     sessions.sort(function(a, b) { return a.expires - b.expires; });
     while (sessions.length >= 50) props.deleteProperty(sessions.shift().key);
     var token = 'KCHG_' + Utilities.getUuid().replace(/-/g, '') + Utilities.getUuid().replace(/-/g, '');
-    props.setProperty('KCH_GUEST_SESSION_' + KCH_GUEST_SHA256_(token), JSON.stringify({ expires: now + KCH_GUEST_SESSION_MS_, revision: guestRevision_(c), username: username }));
+    var tokenHash = KCH_GUEST_SHA256_(token);
+    var sessionRecord = { expires: now + KCH_GUEST_SESSION_MS_, revision: guestRevision_(c), username: username };
+    props.setProperty('KCH_GUEST_SESSION_' + tokenHash, JSON.stringify(sessionRecord));
+    if (typeof fsMirrorSessionSafe_ === 'function') fsMirrorSessionSafe_(tokenHash, { role: 'GUEST', username: username, revision: sessionRecord.revision, expires: sessionRecord.expires });
     guestRateSuccess_(rateWindow,props);
     return { success: true, token: token, user: guestIdentity_(username) };
   } finally { lock.releaseLock(); }
@@ -132,8 +135,16 @@ function resolveGuestSession_(token) {
   return guestIdentity_(c.username);
 }
 function kchGuestLogout(token) {
-  if (typeof token === 'string' && /^KCHG_[a-f0-9]{64}$/.test(token)) PropertiesService.getScriptProperties().deleteProperty('KCH_GUEST_SESSION_' + KCH_GUEST_SHA256_(token));
-  if (typeof token === 'string' && /^KCHS_[a-f0-9]{64}$/.test(token)) PropertiesService.getScriptProperties().deleteProperty(salesSessionKey_(token));
+  if (typeof token === 'string' && /^KCHG_[a-f0-9]{64}$/.test(token)) {
+    var gh = KCH_GUEST_SHA256_(token);
+    PropertiesService.getScriptProperties().deleteProperty('KCH_GUEST_SESSION_' + gh);
+    if (typeof fsDeleteSessionSafe_ === 'function') fsDeleteSessionSafe_(gh);
+  }
+  if (typeof token === 'string' && /^KCHS_[a-f0-9]{64}$/.test(token)) {
+    var sh = KCH_GUEST_SHA256_(token);
+    PropertiesService.getScriptProperties().deleteProperty(salesSessionKey_(token));
+    if (typeof fsDeleteSessionSafe_ === 'function') fsDeleteSessionSafe_(sh);
+  }
   return { success: true };
 }
 
@@ -172,6 +183,7 @@ function saveGuestCredentials_(payload) {
     if (password.length && sheet.getRange(rowNumber, columns.password).getDisplayValues()[0][0] !== password) throw new Error('Password belum terkonfirmasi tersimpan di ACCESS_USERS. Simpan ulang; akun sementara nonaktif.');
     sheet.getRange(rowNumber, 3, 1, 3).setValues([['', 'GUEST', status]]);
     sheet.getRange(rowNumber, 7).setValue(now); SpreadsheetApp.flush();
+    if (typeof fsSyncAuthRosterSafe_ === 'function') fsSyncAuthRosterSafe_();
     return { success: true, message: 'Akun Tamu berhasil disimpan.' };
   } finally { lock.releaseLock(); }
 }
@@ -258,6 +270,7 @@ function saveSalesCredentials_(payload) {
     if (passwordCell && passwordCell.getDisplayValues()[0][0] !== password) throw new Error('Password Sales belum terkonfirmasi tersimpan. Simpan ulang; akun sementara nonaktif.');
     sheet.getRange(row,5).setValue(status);
     SpreadsheetApp.flush();
+    if (typeof fsSyncAuthRosterSafe_ === 'function') fsSyncAuthRosterSafe_();
     return {success:true,message:'Akun Sales berhasil disimpan.'};
   } finally { lock.releaseLock(); }
 }
@@ -289,7 +302,10 @@ function kchSalesLogin(username,password) {
     sessions.sort(function(a,b) { return a.expires-b.expires; });
     while (sessions.length >= 200) props.deleteProperty(sessions.shift().key);
     var token = 'KCHS_' + Utilities.getUuid().replace(/-/g,'') + Utilities.getUuid().replace(/-/g,'');
-    props.setProperty(salesSessionKey_(token),JSON.stringify({salesId:user.salesId,revision:revision,expires:now+KCH_GUEST_SESSION_MS_}));
+    var salesTokenHash = KCH_GUEST_SHA256_(token);
+    var salesExpires = now + KCH_GUEST_SESSION_MS_;
+    props.setProperty(salesSessionKey_(token),JSON.stringify({salesId:user.salesId,revision:revision,expires:salesExpires}));
+    if (typeof fsMirrorSessionSafe_ === 'function') fsMirrorSessionSafe_(salesTokenHash, { role: 'SALES', salesId: user.salesId, username: latest.username, revision: revision, expires: salesExpires });
     guestRateSuccess_(window,props,KCH_SALES_RATE_KEY_);
     return {success:true,token:token,user:user};
   } finally { lock.releaseLock(); }

@@ -1,5 +1,10 @@
 'use strict';
 
+process.env.TZ = 'Asia/Jakarta';
+
+const { isDirectFirestoreConfigured } = require('./_firestore');
+const { isDirectReadMethod, handleDirectRead } = require('./_direct-engine');
+
 const ALLOWED_FUNCTIONS = new Set([
   'kchApi',
   'kchGuestLogin',
@@ -10,10 +15,11 @@ const ALLOWED_FUNCTIONS = new Set([
 const DEFAULT_GAS_EXEC_URL =
   'https://script.google.com/macros/s/AKfycbwDjS9VqNgmeOy_1PZNT_UJl6qo8yd1CyQ2ClsSBmIIYXIR4B-vyVGS2JLlXCTz0p468g/exec';
 
-function sendJson(res, status, body) {
+function sendJson(res, status, body, sourceTag) {
   res.statusCode = status;
   res.setHeader('Content-Type', 'application/json; charset=utf-8');
   res.setHeader('Cache-Control', 'no-store');
+  if (sourceTag) res.setHeader('X-Kch-Source', sourceTag);
   res.end(JSON.stringify(body));
 }
 
@@ -48,6 +54,22 @@ module.exports = async function handler(req, res) {
     return sendJson(res, 403, { ok: false, error: 'ACCESS_DENIED: Operasi tidak tersedia.' });
   }
 
+  // Pola 1 Fast Path: direct Vercel -> Firestore read for supported kchApi read methods
+  let sourceTag = 'apps-script';
+  if (fn === 'kchApi' && args.length === 3 && isDirectReadMethod(String(args[1] || '')) && isDirectFirestoreConfigured()) {
+    try {
+      const data = await handleDirectRead(args[0], String(args[1]), args[2]);
+      return sendJson(res, 200, { ok: true, data }, 'vercel-firestore');
+    } catch (err) {
+      const msg = err && err.message ? String(err.message) : '';
+      if (/^(AUTH_REQUIRED:|ACCESS_DENIED:|AUTH_UNAVAILABLE:)/.test(msg)) {
+        return sendJson(res, 200, { ok: false, error: msg }, 'vercel-firestore-auth');
+      }
+      // Graceful fallback to Apps Script on DIRECT_FALLBACK:* or unexpected runtime issues
+      sourceTag = 'apps-script-fallback';
+    }
+  }
+
   const execUrl = (process.env.KCH_GAS_EXEC_URL || DEFAULT_GAS_EXEC_URL).trim();
   const payload = { fn, args };
   if (process.env.KCH_GAS_PROXY_SECRET) {
@@ -70,17 +92,17 @@ module.exports = async function handler(req, res) {
       return sendJson(res, 502, {
         ok: false,
         error: 'Server Apps Script belum mengembalikan JSON (HTTP ' + upstream.status + '). Pastikan versi terbaru sudah di-deploy.'
-      });
+      }, sourceTag);
     }
 
     if (!parsed || typeof parsed !== 'object') {
-      return sendJson(res, 502, { ok: false, error: 'Respons server tidak valid.' });
+      return sendJson(res, 502, { ok: false, error: 'Respons server tidak valid.' }, sourceTag);
     }
-    return sendJson(res, 200, parsed);
+    return sendJson(res, 200, parsed, sourceTag);
   } catch (err) {
     return sendJson(res, 502, {
       ok: false,
       error: 'Gagal menghubungi backend KCH: ' + (err && err.message ? err.message : 'Network error')
-    });
+    }, sourceTag);
   }
 };

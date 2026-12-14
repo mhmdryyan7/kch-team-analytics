@@ -174,6 +174,7 @@ function saveMyProfile_(payload) {
     sheet.getRange(entry.number, 7).setValue(new Date());
     SpreadsheetApp.flush();
     kchAuthCacheEvictEmail_(user.email);
+    if (typeof fsSyncAuthRosterSafe_ === 'function') fsSyncAuthRosterSafe_();
     user.fullName = name;
     user.shortName = name.split(/\s+/)[0];
     logActivity_(user.email, 'UPDATE_PROFILE', user.email, 'Nama tampilan diperbarui.');
@@ -343,6 +344,7 @@ function saveBranchAdmin_(payload) {
     }
     SpreadsheetApp.flush();
     kchAuthCacheEvictEmail_(email);
+    if (typeof fsSyncAuthRosterSafe_ === 'function') fsSyncAuthRosterSafe_();
     return {success:true,message:'Akun Admin cabang berhasil disimpan.'};
   } finally { lock.releaseLock(); }
 }
@@ -366,6 +368,7 @@ function saveAccessUser_(payload) {
     if (guestColumns.session_version) sheet.getRange(index < 0 ? sheet.getLastRow() : index + 2, guestColumns.session_version).setValue(Utilities.getUuid().replace(/-/g, ''));
     SpreadsheetApp.flush();
     kchAuthCacheEvictEmail_(KCH_GUEST_EMAIL_);
+    if (typeof fsSyncAuthRosterSafe_ === 'function') fsSyncAuthRosterSafe_();
     logActivity_(user.email, 'UPDATE_GUEST_ACCESS', KCH_GUEST_EMAIL_, JSON.stringify({ status: status }));
     return { success: true, message: 'Status akun Tamu berhasil disimpan.' };
   } finally { lock.releaseLock(); }

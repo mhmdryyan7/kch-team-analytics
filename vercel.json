@@ -3,7 +3,8 @@
   "outputDirectory": "public",
   "functions": {
     "api/kch.js": {
-      "maxDuration": 60
+      "maxDuration": 60,
+      "includeFiles": "{firebase-config,setup,transactions,operations,period-masters,firestore-db,auth,code}.gs"
     }
   },
   "headers": [
