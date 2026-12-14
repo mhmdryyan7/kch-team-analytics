@@ -919,3 +919,22 @@ Branch kerja **production** beserta tautan file sudah tersedia. `uji-login` dipe
   - Opsi A: Tambah instant client cache (`sessionStorage`) pada Apps Script agar refresh terasa instan sambil menyegarkan data di background.
   - Opsi B: Mulai **Fase 2 (Firebase Hosting — Spark plan gratis)** agar Web App dibuka langsung dari CDN Firebase (`< 1 detik` tanpa iframe Apps Script) sambil tetap menjaga 0 data hilang/berubah.
   - Operasional sementara: jika ada edit manual langsung di Google Sheets, jalankan `sinkronkanSheetsKeFirestore` sekali; untuk rollback darurat ke Sheets jalankan `nonaktifkanBacaFirestore`.
+
+
+### Checkpoint jeda — 15 Desember 2026 WIB (Otomatisasi clasp + Vercel Live + Pola 1 Direct Firestore siap diaktifkan)
+
+- **Otomatisasi penuh aktif (0 copy-paste manual):**
+  - `clasp` terhubung ke Apps Script Production (`1uVrRq4sfvzLIjCIMAg6Qo5TlPG0XJxCnDTuYINSCrsf0WrOF2mvbk-5X`) via `.clasp.json` & `.claspignore` (hanya 36 file Apps Script yang ikut push). Deployment Production aktif: `AKfycbwDjS9VqNgmeOy_1PZNT_UJl6qo8yd1CyQ2ClsSBmIIYXIR4B-vyVGS2JLlXCTz0p468g` (**@36**).
+  - Remote GitHub diperbarui ke lokasi baru: `https://github.com/mhmdryyan7/kch-team-analytics.git`, branch aktif `sales-account-access`.
+  - Project Vercel **`kch-team-analytics`** (team `abangda-ryan`) sudah dibuat & live di **https://kch-team-analytics.vercel.app**.
+- **Pola 2 (Vercel Frontend + Apps Script JSON Bridge) & Pola 1 (Vercel Direct Firestore Read) selesai dibangun & terdeploy (`fbd242f`):**
+  - `code.gs` menambah `doPost(e)` JSON aman (hanya allowlist 4 fungsi web publik: `kchApi`, `kchGuestLogin`, `kchSalesLogin`, `kchGuestLogout`, plus optional `KCH_VERCEL_PROXY_SECRET`). `doGet(e)` & link `/exec` lama tetap 100% utuh.
+  - `scripts/build-vercel.cjs` mengompilasi `index.html` + 11 partial HTML ke `public/index.html` dengan polyfill `google.script.run` → `/api/kch` + PWA `manifest.json` & `favicon.svg` (single source of truth, nol duplikasi UI).
+  - `api/_firestore.js` & `api/_direct-engine.js` memungkinkan Vercel baca langsung ke Firestore (`:batchGet`) + menjalankan kode hitung & aturan privasi KCH yang sama di Node VM (`getAppBootstrap`, `getAuthProfile`, `getInitialAppMetadata`, `getDashboardMetrics`, `getAttendanceByDate`, `getVisitPhotosByDate`, `getTodayPlans`, `getWeeklyMeetings`, `getKchNews`, `getTransactionsPaginated`, `getTransactionDetail`, `getAllTransactionsForExport`), dengan fallback otomatis ke Apps Script untuk semua tulis/foto Drive/Excel/Skor/Insentif/tabel kotor.
+  - `firestore-db.gs`, `auth.gs`, `guest-auth.gs` memirror daftar akses aman tanpa password (`_kch_auth/roster`), sesi aktif (`_kch_sessions/{hash}`), dan status tabel kotor (`_kch_system/dirty`) ke Firestore.
+- **Verifikasi:** **588 / 588 unit test lulus (`0 fail`)**, termasuk `tests/vercel-bridge.test.cjs` dan `tests/vercel-direct.test.cjs`. Smoke test live `https://kch-team-analytics.vercel.app` (`HTTP 200`) & `POST /api/kch` (`HTTP 200`, `X-Kch-Source: apps-script` — menunggu env var Service Account).
+- **Titik lanjut besok (tinggal 3 klik cepat dari user untuk menyalakan Turbo Pola 1):**
+  1. Di Firebase Console (`kch-team-analytics-production` → Authentication → Settings → Authorized domains), tambahkan `kch-team-analytics.vercel.app` (wajib untuk Login Google Admin).
+  2. Di Apps Script Production (`firestore-db.gs`), jalankan **`sinkronkanSheetsKeFirestore`** sekali untuk mengisi `_kch_auth/roster` di Firestore.
+  3. Di Firebase Console → Project Settings → Service accounts → Generate new private key (`.json`), lalu simpan isinya ke Vercel Environment Variables (`https://vercel.com/abangda-ryan/kch-team-analytics/settings/environment-variables`) dengan nama **`KCH_FIREBASE_SERVICE_ACCOUNT_JSON`** (Production) — JANGAN kirim isi key ke chat! Lalu agen jalankan `vercel deploy --prod --yes` dan verifikasi header `X-Kch-Source: vercel-firestore`.
+  4. *(Opsional)* Sambungkan GitHub auto-deploy di `https://vercel.com/abangda-ryan/kch-team-analytics/settings/git` ke repo `mhmdryyan7/kch-team-analytics`.
