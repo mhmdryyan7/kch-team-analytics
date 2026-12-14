@@ -1,0 +1,14 @@
+**/**
+!appsscript.json
+!*.gs
+!*.html
+api/**
+public/**
+scripts/**
+tests/**
+tools/**
+docs/**
+config/**
+node_modules/**
+.git/**
+.vercel/**

@@ -1,0 +1,13 @@
+{
+  "name": "kch-team-analytics",
+  "version": "1.0.0",
+  "private": true,
+  "description": "KCH Team Analytics - Cabang Lhokseumawe (Apps Script + Firestore + Vercel)",
+  "scripts": {
+    "build": "node scripts/build-vercel.cjs",
+    "test": "node --test tests/*.test.cjs",
+    "gas:status": "clasp status",
+    "gas:push": "clasp push --force",
+    "gas:deploy": "clasp deploy -i AKfycbwDjS9VqNgmeOy_1PZNT_UJl6qo8yd1CyQ2ClsSBmIIYXIR4B-vyVGS2JLlXCTz0p468g -d \"Auto deploy from CLI\""
+  }
+}

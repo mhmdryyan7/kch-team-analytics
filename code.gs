@@ -41,6 +41,58 @@ function doGet(e) {
   }
 }
 
+function kchVerifyProxySecret_(provided) {
+  var props = typeof PropertiesService !== 'undefined' && PropertiesService ? PropertiesService.getScriptProperties() : null;
+  var expected = props ? props.getProperty('KCH_VERCEL_PROXY_SECRET') : '';
+  if (!expected) return true;
+  if (typeof provided !== 'string' || provided.length !== expected.length) return false;
+  var diff = 0;
+  for (var i = 0; i < expected.length; i++) {
+    diff |= provided.charCodeAt(i) ^ expected.charCodeAt(i);
+  }
+  return diff === 0;
+}
+
+function doPost(e) {
+  function jsonOut(obj) {
+    return ContentService.createTextOutput(JSON.stringify(obj)).setMimeType(ContentService.MimeType.JSON);
+  }
+  try {
+    var rawBody = e && e.postData && typeof e.postData.contents === 'string' ? e.postData.contents : '';
+    if (!rawBody || rawBody.length > 4500000) {
+      return jsonOut({ ok: false, error: 'Payload tidak valid.' });
+    }
+    var req = JSON.parse(rawBody);
+    if (!req || typeof req !== 'object' || Array.isArray(req)) {
+      return jsonOut({ ok: false, error: 'Format permintaan tidak valid.' });
+    }
+    if (!kchVerifyProxySecret_(req.proxySecret)) {
+      return jsonOut({ ok: false, error: 'ACCESS_DENIED: Permintaan tidak diizinkan.' });
+    }
+    var fn = String(req.fn || '');
+    var args = Array.isArray(req.args) ? req.args : null;
+    if (!args || args.length > 5) {
+      return jsonOut({ ok: false, error: 'ACCESS_DENIED: Argumen tidak valid.' });
+    }
+    var data;
+    if (fn === 'kchApi') {
+      if (args.length !== 3) return jsonOut({ ok: false, error: 'ACCESS_DENIED: Argumen kchApi tidak sesuai.' });
+      data = kchApi(args[0], args[1], args[2]);
+    } else if (fn === 'kchGuestLogin') {
+      data = kchGuestLogin(args[0], args[1]);
+    } else if (fn === 'kchSalesLogin') {
+      data = kchSalesLogin(args[0], args[1]);
+    } else if (fn === 'kchGuestLogout') {
+      data = kchGuestLogout(args[0]);
+    } else {
+      return jsonOut({ ok: false, error: 'ACCESS_DENIED: Operasi tidak tersedia.' });
+    }
+    return jsonOut({ ok: true, data: data });
+  } catch (err) {
+    return jsonOut({ ok: false, error: err && err.message ? String(err.message) : 'Terjadi kesalahan server.' });
+  }
+}
+
 function include_(filename) {
   try {
     var content=HtmlService.createHtmlOutputFromFile(filename).getContent();
